@@ -43,6 +43,7 @@ mod provider;
 mod store;
 #[cfg(feature = "redis")]
 mod sync;
+mod tools;
 
 pub use config::TieredCacheConfig;
 pub use local::Stats;

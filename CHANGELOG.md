@@ -2,6 +2,11 @@
 
 All notable changes to this package are documented here. The package follows [semantic versioning](https://semver.org).
 
+## 0.2.0
+
+- Tools for AI agents through `mcp-for-laravel-rust`: `tiered_cache_stats`.
+- An agent skill, installed by `mcp:install`.
+
 ## 0.1.0
 
 - The first version: the `tiered` cache driver, with the process's memory in front of a shared store, and invalidation between instances over Redis Pub/Sub.

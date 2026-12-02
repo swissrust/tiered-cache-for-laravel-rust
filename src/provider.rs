@@ -28,6 +28,11 @@ impl ServiceProvider for TieredCacheServiceProvider {
 
     fn register(&self, app: &mut Registrar) {
         let config = app.config().section::<TieredCacheConfig>().clone();
+        crate::tools::register();
+        mcp::skill(
+            "tiered-cache",
+            include_str!("../skills/tiered-cache/SKILL.md"),
+        );
 
         app.instance(Local::new(config.max_entries));
 

@@ -141,6 +141,21 @@ cargo clippy --all-targets -- -D warnings
 
 Without `TIERED_CACHE_TEST_REDIS_URL`, the tests that need two instances pass without running.
 
+## AI agents
+
+With [MCP for Laravel Rust](https://github.com/swissrust/mcp-for-laravel-rust) in your application, Claude Code and other agents can use the package:
+
+```sh
+cargo add mcp-for-laravel-rust
+laravel mcp:install
+```
+
+| Tool | |
+| --- | --- |
+| `tiered_cache_stats` | How many reads the process's memory answered |
+
+`mcp:install` also writes a [skill](skills/tiered-cache/SKILL.md) that tells coding agents how to use this package.
+
 ## License
 
 Tiered Cache for Laravel Rust is open-sourced software licensed under the [MIT license](LICENSE.md). It is a community package and is not affiliated with Laravel.
