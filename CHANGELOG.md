@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented here. The package follows [semantic versioning](https://semver.org).
 
+## 1.0.1
+
+The first version numbered as stable. An audit of the package found nothing to fix.
+
 ## 0.2.0
 
 - Tools for AI agents through `mcp-for-laravel-rust`: `tiered_cache_stats`.

@@ -93,7 +93,7 @@ Tests and one-off commands don't listen for changes, because ticks don't run the
 The shared store may be `database` while the instances still talk over Redis. Without Redis at all, disable the default feature and set the local lifetime to the staleness you accept:
 
 ```toml
-tiered-cache-for-laravel-rust = { version = "0.1", default-features = false }
+tiered-cache-for-laravel-rust = { version = "1", default-features = false }
 ```
 
 ## Seeing that it works
