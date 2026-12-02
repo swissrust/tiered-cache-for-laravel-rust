@@ -10,7 +10,7 @@ fn create() -> Application {
                 "APP_KEY",
                 "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             ),
-            ("MCP_TOKEN", "agent"),
+            ("MCP_TOKEN", "agent-agent-agent-agent-agent-agent"),
         ])
         .with_providers(|providers| {
             providers.add(TieredCacheServiceProvider);
@@ -23,7 +23,7 @@ fn create() -> Application {
 async fn an_agent_reads_the_statistics(app: Application) {
     let answer: Value = app
         .post("/api/mcp")
-        .header("authorization", "Bearer agent")
+        .header("authorization", "Bearer agent-agent-agent-agent-agent-agent")
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "tiered_cache_stats" } }))
         .await
         .assert_ok()
