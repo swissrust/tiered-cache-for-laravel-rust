@@ -1,5 +1,7 @@
 # Tiered Cache for Laravel Rust
 
+[![crates.io](https://img.shields.io/crates/v/tiered-cache-for-laravel-rust.svg)](https://crates.io/crates/tiered-cache-for-laravel-rust)
+[![docs.rs](https://img.shields.io/docsrs/tiered-cache-for-laravel-rust)](https://docs.rs/tiered-cache-for-laravel-rust)
 [![tests](https://github.com/swissrust/tiered-cache-for-laravel-rust/actions/workflows/tests.yml/badge.svg)](https://github.com/swissrust/tiered-cache-for-laravel-rust/actions/workflows/tests.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
@@ -7,10 +9,7 @@ A cache store for [Laravel for Rust](https://github.com/laravel/rust-framework) 
 
 A PHP process forgets everything after each request, so every cache read is a network round trip. A Rust process lives for weeks and can keep what it read. The `tiered` store puts the process's memory in front of the store all your instances share. When one instance changes a key, it tells the others, and they drop their copy.
 
-```
-read ──► memory ──(miss)──► shared store (redis, database)
-write ─► shared store ─► Redis Pub/Sub ─► every other instance drops its copy
-```
+![How the tiered cache reads and writes](https://raw.githubusercontent.com/swissrust/tiered-cache-for-laravel-rust/main/art/flow.png)
 
 - [Installation](#installation)
 - [How it behaves](#how-it-behaves)
@@ -23,11 +22,10 @@ write ─► shared store ─► Redis Pub/Sub ─► every other instance drops
 
 ## Installation
 
-Add the crate, with a path or Git dependency until it is on crates.io:
+Add the crate:
 
-```toml
-[dependencies]
-tiered-cache-for-laravel-rust = { git = "https://github.com/swissrust/tiered-cache-for-laravel-rust" }
+```shell
+cargo add tiered-cache-for-laravel-rust
 ```
 
 Register the provider in `src/app.rs`:
@@ -95,7 +93,7 @@ Tests and one-off commands don't listen for changes, because ticks don't run the
 The shared store may be `database` while the instances still talk over Redis. Without Redis at all, disable the default feature and set the local lifetime to the staleness you accept:
 
 ```toml
-tiered-cache-for-laravel-rust = { git = "...", default-features = false }
+tiered-cache-for-laravel-rust = { version = "0.1", default-features = false }
 ```
 
 ## Seeing that it works
