@@ -1,0 +1,148 @@
+# Tiered Cache for Laravel Rust
+
+[![tests](https://github.com/swissrust/tiered-cache-for-laravel-rust/actions/workflows/tests.yml/badge.svg)](https://github.com/swissrust/tiered-cache-for-laravel-rust/actions/workflows/tests.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+
+A cache store for [Laravel for Rust](https://github.com/laravel/rust-framework) that answers from the process's memory, and keeps every instance in step over Redis.
+
+A PHP process forgets everything after each request, so every cache read is a network round trip. A Rust process lives for weeks and can keep what it read. The `tiered` store puts the process's memory in front of the store all your instances share. When one instance changes a key, it tells the others, and they drop their copy.
+
+```
+read ──► memory ──(miss)──► shared store (redis, database)
+write ─► shared store ─► Redis Pub/Sub ─► every other instance drops its copy
+```
+
+- [Installation](#installation)
+- [How it behaves](#how-it-behaves)
+- [How stale a read can be](#how-stale-a-read-can-be)
+- [Configuration](#configuration)
+- [Seeing that it works](#seeing-that-it-works)
+- [Speed](#speed)
+- [Limits](#limits)
+- [Development](#development)
+
+## Installation
+
+Add the crate, with a path or Git dependency until it is on crates.io:
+
+```toml
+[dependencies]
+tiered-cache-for-laravel-rust = { git = "https://github.com/swissrust/tiered-cache-for-laravel-rust" }
+```
+
+Register the provider in `src/app.rs`:
+
+```rust
+Application::configure()
+    .with_providers(|providers| {
+        providers.add(tiered_cache::TieredCacheServiceProvider);
+    })
+```
+
+Select the store in `.env`:
+
+```ini
+CACHE_STORE=tiered
+TIERED_CACHE_SHARED=redis
+```
+
+Your code doesn't change. `cache::get`, `cache::put`, `cache::remember`, `cache::flexible`, and `cache::forget` work as before.
+
+To keep the default store and use the tiered one for chosen keys, leave `CACHE_STORE` alone and ask for it by name:
+
+```rust
+let settings: Settings = cache::store("tiered")?
+    .remember("settings", 1.hour(), async || Settings::load().await)
+    .await?;
+```
+
+## How it behaves
+
+| Operation | Memory | Shared store | Other instances |
+| --- | --- | --- | --- |
+| `get`, seen before | answers | not asked | |
+| `get`, not seen | keeps a copy | answers | |
+| `put` | keeps a copy | stores | drop their copy |
+| `forget` | drops its copy | deletes | drop their copy |
+| `increment` | drops its copy | counts | drop their copy |
+| `flush` | drops the store's copies | flushes | drop the store's copies |
+
+Every value lives in the shared store, so a restarted or new instance finds it there. The memory holds only copies.
+
+## How stale a read can be
+
+An instance drops its copy as soon as it hears of a change, which takes about as long as a Redis round trip. Redis Pub/Sub doesn't redeliver, so an instance that was disconnected can miss a message. Two things bound the damage:
+
+- A copy lives at most `TIERED_CACHE_LOCAL_SECONDS`, 60 by default, whatever the value's own lifetime.
+- An instance that subscribes again drops every copy first.
+
+An instance can also read the old value from the shared store in the instant before the news of a change arrives, and keep that copy. The local lifetime bounds this as well.
+
+Choose the local lifetime as the longest staleness you accept if Redis hiccups. Values that must never be stale, such as a balance, belong in the shared store directly: `cache::store("redis")?`.
+
+Tests and one-off commands don't listen for changes, because ticks don't run there. They still announce their own writes.
+
+## Configuration
+
+| Variable | Default | |
+| --- | --- | --- |
+| `TIERED_CACHE_SHARED` | `redis` | The store all instances share: `redis`, `database`, or one of your own. |
+| `TIERED_CACHE_LOCAL_SECONDS` | `60` | The longest an instance keeps a copy. |
+| `TIERED_CACHE_MAX_ENTRIES` | `10000` | How many copies an instance keeps. Past it, those not read lately go first. |
+| `TIERED_CACHE_BROADCAST` | `true` | Whether instances tell each other about changes. |
+| `TIERED_CACHE_REDIS_CONNECTION` | `default` | The Redis connection the instances talk over. |
+
+The shared store may be `database` while the instances still talk over Redis. Without Redis at all, disable the default feature and set the local lifetime to the staleness you accept:
+
+```toml
+tiered-cache-for-laravel-rust = { git = "...", default-features = false }
+```
+
+## Seeing that it works
+
+```rust
+let stats = tiered_cache::stats().await?;
+
+stats.local_hits;     // Reads answered from memory.
+stats.shared_hits;    // Reads the shared store answered.
+stats.misses;         // Reads nothing had a value for.
+stats.invalidations;  // Copies dropped because another instance changed their key.
+stats.entries;        // Copies held right now.
+```
+
+## Speed
+
+One measurement, on one laptop, with Redis on the same machine, in a release build, of 5,000 reads of one short string:
+
+| Store | Per read |
+| --- | --- |
+| `redis` | about 89 µs |
+| `tiered`, from memory | about 0.3 µs |
+
+Over a real network, the Redis read takes longer and the memory read doesn't. Run it yourself:
+
+```shell
+TIERED_CACHE_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test --release --test speed -- --ignored --nocapture
+```
+
+## Limits
+
+- **Locks and rate limiting are not supported** on the tiered store, because they need one answer for all instances. Take them from the shared store: `cache::store("redis")?.lock(..)`.
+- **A copy costs memory in every instance.** Keep large values out, or lower `TIERED_CACHE_MAX_ENTRIES`. The limit counts entries, not bytes.
+- **Counters are not kept in memory.** Each increment goes to the shared store and tells the other instances, so a hot counter is cheaper on the shared store directly.
+- **Keys are prefixed twice in the shared store**, once by each store, so a value written through `tiered` is not found under the same key through `redis`.
+- The Redis tests ran against one local server. A Redis cluster and Valkey are untested.
+
+## Development
+
+```shell
+cargo test
+TIERED_CACHE_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+Without `TIERED_CACHE_TEST_REDIS_URL`, the tests that need two instances pass without running.
+
+## License
+
+Tiered Cache for Laravel Rust is open-sourced software licensed under the [MIT license](LICENSE.md). It is a community package and is not affiliated with Laravel.
