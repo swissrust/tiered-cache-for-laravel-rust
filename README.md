@@ -7,7 +7,35 @@
 
 A cache store for [Laravel for Rust](https://github.com/laravel/rust-framework) that answers from the process's memory, and keeps every instance in step over Redis.
 
-A PHP process forgets everything after each request, so every cache read is a network round trip. A Rust process lives for weeks and can keep what it read. The `tiered` store puts the process's memory in front of the store all your instances share. When one instance changes a key, it tells the others, and they drop their copy.
+Every page of your shop reads the exchange rates, the navigation, and the feature settings from the cache. They change a few times a day, yet each read is a round trip to Redis, on every request, in every instance. A PHP process has no choice, because it forgets everything after each request. A Rust process lives for weeks and can keep what it read.
+
+The `tiered` store puts the process's memory in front of the store all your instances share. Select it in `.env`, and your code stays as it is:
+
+```ini
+CACHE_STORE=tiered
+TIERED_CACHE_SHARED=redis
+```
+
+```rust
+let rates: Rates = cache::remember("exchange-rates", 1.hour(), async || Rates::fetch().await).await?;
+```
+
+The first request in a process finds nothing, fetches the rates, and stores them in Redis. The next two are answered from memory, and `tiered_cache::stats()` says so:
+
+```json
+{ "local_hits": 2, "shared_hits": 0, "misses": 1, "invalidations": 0, "entries": 1 }
+```
+
+When another instance stores new rates, it tells the others over Redis Pub/Sub, and they drop their copy. Their next read asks Redis again.
+
+| | `redis` store | `tiered` store |
+| --- | --- | --- |
+| A read the process has seen before | A round trip to Redis, about 89 µs on one machine | From memory, about 0.3 µs |
+| A read it hasn't seen | A round trip | A round trip, and a copy is kept |
+| After a change in another instance | Seen at once | Seen about one Redis round trip later, and after 60 seconds at the latest if the message is lost |
+| A restarted instance | Finds every value | Finds every value: the memory only holds copies |
+
+The numbers are [one measurement](#speed). The price is the third row: a read can be stale for a moment. Don't use the store for values that must be current in every instance at once, such as a balance, a permission, or stock. It also isn't for counters, locks, and rate limiting, which need one answer for all instances. Take those from the shared store with `cache::store("redis")?`. See [how stale a read can be](#how-stale-a-read-can-be) and the [limits](#limits).
 
 ![How the tiered cache reads and writes](https://raw.githubusercontent.com/swissrust/tiered-cache-for-laravel-rust/main/art/flow.png)
 
@@ -49,6 +77,9 @@ Your code doesn't change. `cache::get`, `cache::put`, `cache::remember`, `cache:
 To keep the default store and use the tiered one for chosen keys, leave `CACHE_STORE` alone and ask for it by name:
 
 ```rust
+use laravel::cache;
+use laravel::prelude::*;
+
 let settings: Settings = cache::store("tiered")?
     .remember("settings", 1.hour(), async || Settings::load().await)
     .await?;
@@ -76,9 +107,11 @@ An instance drops its copy as soon as it hears of a change, which takes about as
 
 An instance can also read the old value from the shared store in the instant before the news of a change arrives, and keep that copy. The local lifetime bounds this as well.
 
+A copy made by a read doesn't know how long the value has left. A value that expires in the shared store can still be answered from memory until the copy's local lifetime is over.
+
 Choose the local lifetime as the longest staleness you accept if Redis hiccups. Values that must never be stale, such as a balance, belong in the shared store directly: `cache::store("redis")?`.
 
-Tests and one-off commands don't listen for changes, because ticks don't run there. They still announce their own writes.
+The web server and queue workers listen for changes. Tests and one-off commands don't, because ticks don't run there. They still announce their own writes.
 
 ## Configuration
 
@@ -88,7 +121,7 @@ Tests and one-off commands don't listen for changes, because ticks don't run the
 | `TIERED_CACHE_LOCAL_SECONDS` | `60` | The longest an instance keeps a copy. |
 | `TIERED_CACHE_MAX_ENTRIES` | `10000` | How many copies an instance keeps. Past it, those not read lately go first. |
 | `TIERED_CACHE_BROADCAST` | `true` | Whether instances tell each other about changes. |
-| `TIERED_CACHE_REDIS_CONNECTION` | `default` | The Redis connection the instances talk over. |
+| `TIERED_CACHE_REDIS_CONNECTION` | the default connection | The Redis connection the instances talk over. |
 
 The shared store may be `database` while the instances still talk over Redis. Without Redis at all, disable the default feature and set the local lifetime to the staleness you accept:
 
@@ -107,6 +140,8 @@ stats.misses;         // Reads nothing had a value for.
 stats.invalidations;  // Copies dropped because another instance changed their key.
 stats.entries;        // Copies held right now.
 ```
+
+The numbers are those of the process that answers, since it started. Each instance counts for itself. In a process that reads `exchange-rates` once from Redis and 99 times from memory, `local_hits` is 99 and `shared_hits` is 1. A high share of `shared_hits` and `misses` means that keys change more often than they are read, that copies expire too soon (`TIERED_CACHE_LOCAL_SECONDS`), or that there are more keys than `TIERED_CACHE_MAX_ENTRIES`.
 
 ## Speed
 
@@ -127,8 +162,9 @@ TIERED_CACHE_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test --release --test s
 
 - **Locks and rate limiting are not supported** on the tiered store, because they need one answer for all instances. Take them from the shared store: `cache::store("redis")?.lock(..)`.
 - **A copy costs memory in every instance.** Keep large values out, or lower `TIERED_CACHE_MAX_ENTRIES`. The limit counts entries, not bytes.
+- **A key without a value is asked for every time.** Only values are copied, so each read of a missing key goes to the shared store and counts as a miss.
 - **Counters are not kept in memory.** Each increment goes to the shared store and tells the other instances, so a hot counter is cheaper on the shared store directly.
-- **Keys are prefixed twice in the shared store**, once by each store, so a value written through `tiered` is not found under the same key through `redis`.
+- **Keys are prefixed twice in the shared store**, once by each store: `exchange-rates` is stored in Redis as `laravel_cache_laravel_cache_exchange-rates` with the default prefix. A value written through `tiered` is not found under the same key through `redis`, and the other way round.
 - The Redis tests ran against one local server. A Redis cluster and Valkey are untested.
 
 ## Development
@@ -153,6 +189,16 @@ laravel mcp:install
 | Tool | |
 | --- | --- |
 | `tiered_cache_stats` | How many reads the process's memory answered |
+
+The tool takes no arguments. It answers with the statistics, the number of reads, and the share that memory answered:
+
+```json
+{
+  "stats": { "local_hits": 9412, "shared_hits": 310, "misses": 278, "invalidations": 42, "entries": 187 },
+  "reads": 10000,
+  "answered_from_memory_percent": 94.1
+}
+```
 
 A caller with a token of its own (`MCP_TOKENS`) needs an ability for these tools: `tiered-cache.read` for `tiered_cache_stats`. The owner of `MCP_TOKEN` and `mcp:serve` at the terminal may call them all.
 
