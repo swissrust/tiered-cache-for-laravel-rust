@@ -154,6 +154,8 @@ laravel mcp:install
 | --- | --- |
 | `tiered_cache_stats` | How many reads the process's memory answered |
 
+A caller with a token of its own (`MCP_TOKENS`) needs an ability for these tools: `tiered-cache.read` for `tiered_cache_stats`. The owner of `MCP_TOKEN` and `mcp:serve` at the terminal may call them all.
+
 `mcp:install` also writes a [skill](skills/tiered-cache/SKILL.md) that tells coding agents how to use this package.
 
 ## License

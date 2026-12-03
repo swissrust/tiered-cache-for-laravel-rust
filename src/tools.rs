@@ -11,6 +11,7 @@ pub(crate) fn register() {
              its memory, reads the shared store answered, misses, copies dropped because another instance changed \
              them, and how many values it holds.",
         )
+        .requires("tiered-cache.read")
         .handle(|_| async move {
             let stats = crate::stats().await.map_err(|error| error.to_string())?;
             let reads = stats.local_hits + stats.shared_hits + stats.misses;
