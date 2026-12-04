@@ -126,7 +126,7 @@ The web server and queue workers listen for changes. Tests and one-off commands 
 The shared store may be `database` while the instances still talk over Redis. Without Redis at all, disable the default feature and set the local lifetime to the staleness you accept:
 
 ```toml
-tiered-cache-for-laravel-rust = { version = "1", default-features = false }
+tiered-cache-for-laravel-rust = { version = "2", default-features = false }
 ```
 
 ## Seeing that it works
